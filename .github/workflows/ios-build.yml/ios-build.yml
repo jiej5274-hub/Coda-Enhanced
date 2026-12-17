@@ -1,0 +1,52 @@
+name: iOS Build (unsigned IPA)
+
+# 手动触发：在仓库 Actions 页选这个流程点 Run workflow 即可，不用打 tag。
+# 编出的是未签名 IPA，下载后用自己的 Apple ID 通过 AltStore / Sideloadly
+# 自签安装（免费账号证书约 7 天过期，每台设备最多 3 个侧载应用）。
+# 注意：云端构建只能产出未签名包，签名步骤无法在 GitHub 上替你做。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Same pinned Xcode as ci.yml / release.yml.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check pinned Xcode
+        run: |
+          [ -d "$DEVELOPER_DIR" ] || { echo "Pinned Xcode not on this runner: $DEVELOPER_DIR" >&2; exit 1; }
+          xcodebuild -version
+          swift --version
+
+      - name: Build iOS app (unsigned)
+        run: |
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app"
+          mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/Coda-iOS-unsigned.ipa" Payload)
+          ls -la Coda-iOS-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Coda-iOS-unsigned
+          path: Coda-iOS-unsigned.ipa
+          retention-days: 7
